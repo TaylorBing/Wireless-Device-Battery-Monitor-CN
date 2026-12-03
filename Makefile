@@ -73,6 +73,8 @@ test: build/app_res.o
 	./build/brands_test.exe
 	$(CXX) $(CXXFLAGS) tests/appearance_test.cpp src/appearance.cpp src/brands.cpp src/i18n.cpp build/app_res.o -o build/appearance_test.exe -luser32 -ladvapi32 -lshell32 -lole32
 	./build/appearance_test.exe
+	$(CXX) $(CXXFLAGS) tests/mouse_wake_test.cpp src/drivers/kysona.cpp -o build/mouse_wake_test.exe
+	./build/mouse_wake_test.exe
 	$(CXX) $(CXXFLAGS) tests/arbiter_driver_test.cpp src/drivers/arbiter.cpp src/drivers/lamzu.cpp -o build/arbiter_driver_test.exe
 	./build/arbiter_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/dareu_driver_test.cpp src/drivers/dareu.cpp -o build/dareu_driver_test.exe

@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <climits>
 #include <cstdio>
+#include <cwctype>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,6 +23,7 @@
 #include "update.h"
 #include "widget.h"
 #include "appearance.h"
+#include "mouse_wake.h"
 
 namespace {
 
@@ -28,6 +31,7 @@ constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_RESULTS = WM_APP + 2;
 constexpr UINT WM_WIDGET_CLICK = WM_APP + 3;
 constexpr UINT WM_UPDATE = WM_APP + 4;  // one background update check finished
+constexpr UINT WM_WAKE_RESULTS = WM_APP + 5;
 constexpr UINT_PTR TIMER_DEBOUNCE = 1;
 constexpr UINT_PTR TIMER_WIDGET = 2;
 constexpr UINT_PTR TIMER_SETTLE = 3;   // second pass after a device has finished enumerating
@@ -52,7 +56,16 @@ const wchar_t* kSettingsKey = L"Software\\WirelessBattery";
 
 HINSTANCE g_inst;
 HWND g_hwnd;
-HANDLE g_refreshEvt, g_stopEvt, g_worker;
+HANDLE g_refreshEvt, g_stopEvt, g_worker, g_wakeEvt;
+std::mutex g_wakeMutex;
+std::set<std::pair<USHORT, USHORT>> g_wakeRequests;
+struct RawMouseReceiver {
+    USHORT vid = 0, pid = 0;
+    std::wstring key;
+    ULONGLONG lastHandled = 0;
+    MouseWakeState coldWake;
+};
+std::map<HANDLE, RawMouseReceiver> g_rawReceivers;
 UINT g_taskbarCreatedMsg;
 bool g_lightTaskbar;
 bool g_wantWidget = true;      // user's choice: taskbar widget (default) or tray icons
@@ -74,6 +87,7 @@ struct TrayEntry {
     bool lowWarned = false;
     std::wstring iconSig;    // what the current icon shows, to avoid needless redraws
     HICON icon = nullptr;
+    MouseWakeState wake;
 };
 std::map<std::wstring, TrayEntry> g_entries;
 bool g_placeholder = false;
@@ -437,7 +451,7 @@ void ApplyEntry(TrayEntry& e) {
         return;
     }
     int shown = s.percent >= 0 ? s.percent : e.lastPct;
-    bool dim = s.percent < 0;
+    bool dim = s.percent < 0 && !e.wake.Recent(GetTickCount64());
     appearance::Color color = DisplayColor(s);
     std::wstring sig = std::to_wstring(shown) + (s.charging ? L"c" : L"") + (dim ? L"d" : L"") + (g_lightTaskbar ? L"l" : L"k") +
                        (color.accented ? L"a" : L"n") + std::to_wstring(RGB(color.rgb.r, color.rgb.g, color.rgb.b));
@@ -516,7 +530,7 @@ void UpdateWidget() {
         it.percent = e->st.percent >= 0 ? e->st.percent : e->lastPct;
         if (e->st.percent >= 0) it.text = T(e->st.levelText);
         it.charging = e->st.charging;
-        it.dim = e->st.percent < 0;
+        it.dim = e->st.percent < 0 && !e->wake.Recent(GetTickCount64());
         it.low = !it.charging && it.percent >= 0 && it.percent <= LOW_BATTERY;
         it.bluetooth = e->st.via == L"Bluetooth";
         it.label = labels[items.size()];
@@ -531,27 +545,29 @@ void UpdateWidget() {
     widget::SetItems(items, tip);
 }
 
-void OnResults(std::vector<DeviceStatus>& results) {
+void OnResults(std::vector<DeviceStatus>& results, bool complete = true) {
     // A receiver that is being enumerated locks the HID tree for a moment, so one pass can come back
     // empty or nearly empty. Acting on that made every tray icon blink out and reappear as soon as a
     // device was plugged in. When a pass loses several devices at once, distrust it and let the
     // follow-up pass decide.
     static size_t prevCount = 0;
-    const bool suspect = prevCount >= 2 && results.size() + 1 < prevCount;
-    prevCount = results.size();
+    const bool suspect = complete && prevCount >= 2 && results.size() + 1 < prevCount;
+    if (complete) prevCount = results.size();
 
     std::map<std::wstring, bool> seen;
     for (auto& s : results) {
         auto& e = g_entries[s.key];
         if (!e.uid) e.uid = StableId(s.key);
         e.st = s;
+        e.wake.Apply(e.st, GetTickCount64());
         e.miss = 0;
         if (s.percent >= 0) e.lastPct = s.percent;
         e.lastSeen = GetTickCount64();
         seen[s.key] = true;
         ApplyEntry(e);
     }
-    for (auto it = g_entries.begin(); it != g_entries.end();) {
+    // A targeted wake reply contains one receiver, not a new complete device list.
+    if (complete) for (auto it = g_entries.begin(); it != g_entries.end();) {
         if (seen.count(it->first)) { ++it; continue; }
         auto& e = it->second;
         e.miss++;
@@ -561,6 +577,7 @@ void OnResults(std::vector<DeviceStatus>& results) {
         if (inGrace) {
             e.st.percent = -1;
             e.st.asleep = true;
+            e.wake.Apply(e.st, GetTickCount64());
             ApplyEntry(e);
         }
         // Two misses in a row, and only on a pass we trust. Arrivals schedule a second pass 2.5 s
@@ -576,6 +593,69 @@ void OnResults(std::vector<DeviceStatus>& results) {
     }
     UpdatePlaceholder();
     UpdateWidget();
+}
+
+void OnMouseInput(HRAWINPUT handle) {
+    RAWINPUT input{};
+    UINT size = sizeof(input);
+    if (GetRawInputData(handle, RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == (UINT)-1 ||
+        input.header.dwType != RIM_TYPEMOUSE || !input.header.hDevice) return;
+    if (!input.data.mouse.lLastX && !input.data.mouse.lLastY && !input.data.mouse.usButtonFlags) return;
+    auto raw = g_rawReceivers.find(input.header.hDevice);
+    if (raw == g_rawReceivers.end()) {
+        UINT chars = 0;
+        if (GetRawInputDeviceInfoW(input.header.hDevice, RIDI_DEVICENAME, nullptr, &chars) == (UINT)-1 || !chars) return;
+        std::vector<wchar_t> name(chars + 1, 0);
+        if (GetRawInputDeviceInfoW(input.header.hDevice, RIDI_DEVICENAME, name.data(), &chars) == (UINT)-1) return;
+        std::wstring path = name.data();
+        for (auto& ch : path) ch = (wchar_t)towupper(ch);
+        size_t v = path.find(L"VID_"), p = path.find(L"PID_");
+        unsigned vid = 0, pid = 0;
+        RawMouseReceiver receiver;
+        if (v != std::wstring::npos && p != std::wstring::npos &&
+            swscanf(path.c_str() + v + 4, L"%4x", &vid) == 1 && swscanf(path.c_str() + p + 4, L"%4x", &pid) == 1) {
+            receiver.vid = (USHORT)vid;
+            receiver.pid = (USHORT)pid;
+            wchar_t key[40];
+            swprintf(key, ARRAYSIZE(key), L"kysona:%04X:%04X", vid, pid);
+            receiver.key = key;
+        }
+        raw = g_rawReceivers.emplace(input.header.hDevice, std::move(receiver)).first;
+    }
+    // Match the physical receiver, rather than treating movement of any mouse as proof for every device.
+    const ULONGLONG now = GetTickCount64();
+    if (raw->second.lastHandled && now - raw->second.lastHandled < 100) return;  // also cheap for 8 kHz mice
+    raw->second.lastHandled = now;
+    auto found = g_entries.find(raw->second.key);
+    if (found == g_entries.end()) {
+        // At launch a sleeping mouse may not have produced a battery entry yet.
+        // Only use a confirmed receiver ID here; never invent a device from an arbitrary HID mouse.
+        if (g_wakeEvt && KnownWakeReceiver(raw->second.vid, raw->second.pid) && raw->second.coldWake.Input(now, true)) {
+            {
+                std::lock_guard<std::mutex> lock(g_wakeMutex);
+                g_wakeRequests.insert({ raw->second.vid, raw->second.pid });
+            }
+            SetEvent(g_wakeEvt);
+        }
+        return;
+    }
+    auto& entry = found->second;
+    const bool stale = entry.st.asleep || entry.st.percent < 0;
+    const bool wasAsleep = entry.st.asleep;
+    const bool retry = entry.wake.Input(now, stale);
+    entry.st.asleep = false;
+    if (retry && g_wakeEvt) {
+        {
+            std::lock_guard<std::mutex> lock(g_wakeMutex);
+            g_wakeRequests.insert({ raw->second.vid, raw->second.pid });
+        }
+        SetEvent(g_wakeEvt);
+    }
+    if (wasAsleep) {
+        entry.iconSig.clear();
+        ApplyEntry(entry);
+        UpdateWidget();
+    }
 }
 
 // Makes the actual display match the chosen mode; falls back to tray icons if the taskbar
@@ -910,27 +990,46 @@ DWORD WINAPI Worker(LPVOID) {
     // At sign-in a USB receiver may enumerate before its wireless link is ready.
     constexpr DWORD startupPollDelays[] = { 3000, 7000, 15000 };
     size_t startupPoll = 0;
+    ULONGLONG nextFullPoll = 0;
     for (;;) {
-        auto* v = new std::vector<DeviceStatus>(g_demo ? DemoDevices() : PollAllDevices());
-        if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
-        DWORD delay = POLL_INTERVAL_MS;
-        if (startupPoll < ARRAYSIZE(startupPollDelays)) delay = startupPollDelays[startupPoll++];
+        if (GetTickCount64() >= nextFullPoll) {
+            auto* v = new std::vector<DeviceStatus>(g_demo ? DemoDevices() : PollAllDevices());
+            if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
+            DWORD delay = POLL_INTERVAL_MS;
+            if (startupPoll < ARRAYSIZE(startupPollDelays)) delay = startupPollDelays[startupPoll++];
+            nextFullPoll = GetTickCount64() + delay;
+        }
+        std::set<std::pair<USHORT, USHORT>> requests;
+        {
+            std::lock_guard<std::mutex> lock(g_wakeMutex);
+            requests.swap(g_wakeRequests);
+        }
+        for (auto [vid, pid] : requests) {
+            if (g_stopEvt && WaitForSingleObject(g_stopEvt, 0) == WAIT_OBJECT_0) return 0;
+            auto* v = new std::vector<DeviceStatus>(PollMouseWake(vid, pid));
+            if (!PostMessageW(g_hwnd, WM_WAKE_RESULTS, 0, (LPARAM)v)) delete v;
+        }
+        ULONGLONG now = GetTickCount64();
+        DWORD delay = now >= nextFullPoll ? 0 : (DWORD)(nextFullPoll - now);
         // CreateEventW returns NULL when handles are scarce, and passing NULL to WaitForMultipleObjects makes it
         // fail immediately: this loop would then spin at full speed and flood WM_RESULTS. Only real handles
         // enter the array, and the mapping is explicit: "stop" takes slot 0 when it exists, "refresh" takes the
         // next free slot, so WAIT_OBJECT_0 means "stop" only when hasStop is true.
         const bool hasStop = g_stopEvt != nullptr;
         const bool hasRefresh = g_refreshEvt != nullptr;
-        HANDLE events[2] = {};
+        HANDLE events[3] = {};
         int slots = 0;
         if (hasStop) events[slots++] = g_stopEvt;
         if (hasRefresh) events[slots++] = g_refreshEvt;
+        if (g_wakeEvt) events[slots++] = g_wakeEvt;
         if (slots == 0) {  // nothing to wait on: keep the polling cadence instead of spinning
             Sleep(delay);
             continue;
         }
         const DWORD wait = WaitForMultipleObjects((DWORD)slots, events, FALSE, delay);
         if (hasStop && wait == WAIT_OBJECT_0) return 0;
+        if (hasRefresh && wait == WAIT_OBJECT_0 + (hasStop ? 1 : 0)) nextFullPoll = 0;
+        if (wait == WAIT_FAILED) Sleep(1000);  // never spin on an invalid handle
     }
 }
 
@@ -976,6 +1075,18 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             delete v;
             return 0;
         }
+        case WM_WAKE_RESULTS: {
+            auto* v = reinterpret_cast<std::vector<DeviceStatus>*>(lp);
+            OnResults(*v, false);
+            delete v;
+            return 0;
+        }
+        case WM_INPUT:
+            OnMouseInput((HRAWINPUT)lp);
+            return DefWindowProcW(h, msg, wp, lp);
+        case WM_INPUT_DEVICE_CHANGE:
+            g_rawReceivers.clear();
+            return 0;
         case WM_TRAY:
             switch (LOWORD(lp)) {
                 case WM_CONTEXTMENU:
@@ -1145,6 +1256,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     // A hidden top-level window (not message-only) so it receives the TaskbarCreated broadcast.
     g_hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, kAppName, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
     if (!g_hwnd) return 1;
+    // Receive mouse activity without capturing it or suppressing input in other applications.
+    RAWINPUTDEVICE mouseInput{ 0x01, 0x02, RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, g_hwnd };
+    RegisterRawInputDevices(&mouseInput, 1, sizeof(mouseInput));
 
     DEV_BROADCAST_DEVICEINTERFACE_W filter{ sizeof(filter) };
     filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
@@ -1155,6 +1269,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     // NULL is possible when handles are scarce; Worker copes by sleeping on its timer instead of spinning.
     g_refreshEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_stopEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_wakeEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_wantWidget = LoadWidgetMode();
     g_hideLastKnown = LoadHideLastKnown();
     g_widgetBackground = LoadWidgetBackground();
@@ -1182,6 +1297,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     }
     // drain results posted after shutdown started
     while (PeekMessageW(&m, nullptr, WM_RESULTS, WM_RESULTS, PM_REMOVE)) delete reinterpret_cast<std::vector<DeviceStatus>*>(m.lParam);
+    while (PeekMessageW(&m, nullptr, WM_WAKE_RESULTS, WM_WAKE_RESULTS, PM_REMOVE)) delete reinterpret_cast<std::vector<DeviceStatus>*>(m.lParam);
     if (notify) UnregisterDeviceNotification(notify);
     if (g_worker) CloseHandle(g_worker);
     if (mutex) ReleaseMutex(mutex);

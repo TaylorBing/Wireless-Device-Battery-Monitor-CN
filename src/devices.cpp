@@ -37,6 +37,18 @@ std::vector<std::pair<USHORT, USHORT>> IgnoredDevices() {
 
 }  // namespace
 
+std::vector<DeviceStatus> PollMouseWake(unsigned short vid, unsigned short pid) {
+    const auto ignored = IgnoredDevices();
+    if (std::find(ignored.begin(), ignored.end(), std::make_pair(vid, pid)) != ignored.end()) return {};
+    PollContext ctx;
+    ctx.colls = EnumHid();
+    ctx.colls.erase(std::remove_if(ctx.colls.begin(), ctx.colls.end(), [&](const HidColl& c) {
+        return c.vid != vid || c.pid != pid;
+    }), ctx.colls.end());
+    PollKysonaOnInput(ctx);
+    return ctx.out;
+}
+
 std::vector<DeviceStatus> PollAllDevices() {
     PollContext ctx;
     ctx.colls = EnumHid();

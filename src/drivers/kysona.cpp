@@ -72,7 +72,7 @@ std::wstring CleanName(std::wstring n, USHORT vid, USHORT pid) {
 
 }  // namespace
 
-void PollKysona(PollContext& ctx) {
+static void PollKysonaImpl(PollContext& ctx, bool recentInput) {
     std::vector<std::wstring> seenNames;
     for (USHORT vendor : { (USHORT)0x3554, (USHORT)0x373B, (USHORT)0x3770, (USHORT)0x33E4, (USHORT)0x3710, (USHORT)0x35BB }) {
         for (auto [vid, pid] : ctx.Products(vendor)) {
@@ -94,19 +94,20 @@ void PollKysona(PollContext& ctx) {
                 if (!d.Open(*c)) continue;
                 std::vector<BYTE> r;
                 DeviceStatus s;
-                bool answered = false;
+                bool answered = recentInput;
                 if (Query(d, 0x03, r)) {
                     answered = true;
-                    s.connected = r[6] != 0;
+                    s.connected = recentInput || r[6] != 0;
                 }
-                if ((!answered || s.connected) && Query(d, 0x04, r)) {
+                if ((recentInput || !answered || s.connected) && Query(d, 0x04, r)) {
                     answered = true;
                     s.connected = true;
                     if (r[6] <= 100) s.percent = r[6];
                     s.charging = r[7] != 0;
                     s.millivolts = (r[8] << 8) | r[9];
                 } else if (answered && s.connected) {
-                    s.asleep = true;  // the receiver says online but the mouse did not answer: keep the last value
+                    // A missed battery reply does not mean sleep when physical input just arrived.
+                    s.asleep = !recentInput;
                 }
                 if (!answered) continue;
                 if (!s.connected) {
@@ -138,3 +139,6 @@ void PollKysona(PollContext& ctx) {
         }
     }
 }
+
+void PollKysona(PollContext& ctx) { PollKysonaImpl(ctx, false); }
+void PollKysonaOnInput(PollContext& ctx) { PollKysonaImpl(ctx, true); }
