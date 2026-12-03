@@ -110,3 +110,26 @@ Wireless adapter = محول لاسلكي
 Opening the GitHub issue page in your browser. Press Submit there to send it. = يتم فتح صفحة issue على GitHub في المتصفح. اضغط «Submit» هناك للإرسال.
 The GitHub page is open, but the report was too long to prefill, so it's on the clipboard - paste it into the body. = تم فتح صفحة GitHub، لكن التقرير طويل جدًا للتعبئة المسبقة، لذا هو في الحافظة — الصقه في النص.
 Couldn't open the browser. Use "Copy full report" and paste it into a new issue on GitHub. = تعذّر فتح المتصفح. استخدم «Copy full report» والصق التقرير في issue جديد على GitHub.
+
+# Per-device type and color
+Automatic detection = Automatic detection
+Phone = Phone
+Follow global color setting = Follow global color setting
+Automatic brand color = Automatic brand color
+System monochrome = System monochrome
+Custom color... = Custom color...
+Device type (icon) = Device type (icon)
+Device color = Device color
+Blue = Blue
+Cyan = Cyan
+Green = Green
+Orange = Orange
+Yellow = Yellow
+Red = Red
+Purple = Purple
+Pink = Pink
+Silver grey = Silver grey
+Couldn't save device appearance. = Couldn't save device appearance.
+Device appearance = Device appearance
+Point at a device to change its display, type or color = Point at a device to change its display, type or color
+Default: automatic brand colors = Default: automatic brand colors

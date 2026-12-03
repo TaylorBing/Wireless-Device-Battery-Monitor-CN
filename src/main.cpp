@@ -4,6 +4,7 @@
 #include <dbt.h>
 #include <initguid.h>
 #include <hidclass.h>
+#include <commdlg.h>
 
 #include <algorithm>
 #include <climits>
@@ -19,6 +20,7 @@
 #include "report.h"
 #include "update.h"
 #include "widget.h"
+#include "appearance.h"
 
 namespace {
 
@@ -40,7 +42,7 @@ enum MenuId : UINT {
     ID_MONITOR_ALL = 300, ID_MONITOR_MAIN, ID_MONITOR_FIRST,  // "Show the widget on": ID_MONITOR_FIRST + 0..31
     ID_DEVICE_FIRST = 1000
 };
-enum DeviceCmd : UINT { DEV_TOGGLE, DEV_LEFT, DEV_RIGHT, DEV_STRIDE = 4 };
+enum DeviceCmd : UINT { DEV_TOGGLE, DEV_LEFT, DEV_RIGHT, DEV_STRIDE = appearance::CommandStride };
 
 const wchar_t* kAppName = L"Wireless Battery";
 const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -76,6 +78,18 @@ struct TrayEntry {
 std::map<std::wstring, TrayEntry> g_entries;
 bool g_placeholder = false;
 HICON g_placeholderIcon = nullptr;
+std::map<std::wstring, appearance::Options> g_appearance;
+
+const appearance::Options& DeviceOptions(const DeviceStatus& s) {
+    auto it = g_appearance.find(s.key);
+    if (it == g_appearance.end()) it = g_appearance.emplace(s.key, appearance::Load(s.key)).first;
+    return it->second;
+}
+
+DeviceKind DisplayKind(const DeviceStatus& s) { return appearance::Kind(s, DeviceOptions(s)); }
+appearance::Color DisplayColor(const DeviceStatus& s) {
+    return appearance::ResolveColor(s, DeviceOptions(s), g_brandColors, g_lightTaskbar);
+}
 
 // ---- helpers ----------------------------------------------------------------------------------
 
@@ -334,15 +348,13 @@ HICON RenderIcon(const std::wstring& text, int barPct, Rgb textColor, Rgb barCol
 
 Rgb Foreground() { return g_lightTaskbar ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 }; }
 
-Accent AccentFor(const DeviceStatus& s) { return g_brandColors ? BrandOf(s) : Accent::None; }
-
-HICON IconFor(int pct, bool charging, bool dim, Accent accent) {
+HICON IconFor(int pct, bool charging, bool dim, appearance::Color color) {
     Rgb fg = Foreground();
-    BrandColor bc = AccentColor(accent, g_lightTaskbar);
+    BrandColor bc = color.rgb;
     Rgb bar = charging        ? Rgb{ 0, 170, 255 }
             : pct <= LOW_BATTERY ? Rgb{ 232, 32, 48 }
+            : color.accented  ? Rgb{ bc.r, bc.g, bc.b }
             : pct <= 30       ? Rgb{ 255, 150, 0 }
-            : accent != Accent::None ? Rgb{ bc.r, bc.g, bc.b }
                               : Rgb{ 30, 190, 90 };
     Rgb text = (!charging && pct >= 0 && pct <= LOW_BATTERY) ? Rgb{ 240, 50, 60 } : fg;
     std::wstring t = pct < 0 ? L"?" : std::to_wstring(pct);
@@ -426,11 +438,11 @@ void ApplyEntry(TrayEntry& e) {
     }
     int shown = s.percent >= 0 ? s.percent : e.lastPct;
     bool dim = s.percent < 0;
-    Accent accent = AccentFor(s);
+    appearance::Color color = DisplayColor(s);
     std::wstring sig = std::to_wstring(shown) + (s.charging ? L"c" : L"") + (dim ? L"d" : L"") + (g_lightTaskbar ? L"l" : L"k") +
-                       L"a" + std::to_wstring((int)accent);
+                       (color.accented ? L"a" : L"n") + std::to_wstring(RGB(color.rgb.r, color.rgb.g, color.rgb.b));
     if (sig != e.iconSig || !e.icon) {
-        HICON fresh = IconFor(shown, s.charging, dim, accent);
+        HICON fresh = IconFor(shown, s.charging, dim, color);
         if (fresh) {
             if (e.icon) DestroyIcon(e.icon);
             e.icon = fresh;
@@ -481,7 +493,7 @@ std::vector<TrayEntry*> OrderedEntries(bool shownOnly) {
     std::stable_sort(list.begin(), list.end(), [&](const TrayEntry* a, const TrayEntry* b) {
         int ra = rank(a), rb = rank(b);
         if (ra != rb) return ra < rb;
-        int ka = KindOrder(a->st.kind), kb = KindOrder(b->st.kind);
+        int ka = KindOrder(DisplayKind(a->st)), kb = KindOrder(DisplayKind(b->st));
         if (ka != kb) return ka < kb;
         return a->st.name != b->st.name ? a->st.name < b->st.name : a->st.key < b->st.key;  // same name: keep a fixed order
     });
@@ -493,14 +505,14 @@ void UpdateWidget() {
     std::vector<TrayEntry*> list = OrderedEntries(true);
     // Two devices of one kind share an icon: give each a tiny caption so they can be told apart.
     std::vector<LabelInput> labelIn;
-    for (auto* e : list) labelIn.push_back({ e->st.kind, e->st.name });
+    for (auto* e : list) labelIn.push_back({ DisplayKind(e->st), e->st.name });
     std::vector<std::wstring> labels = ShortLabels(labelIn, 3);
     std::vector<WidgetItem> items;
     std::wstring tip;
     for (auto* e : list) {
         WidgetItem it;
         it.key = e->st.key;
-        it.kind = e->st.kind;
+        it.kind = DisplayKind(e->st);
         it.percent = e->st.percent >= 0 ? e->st.percent : e->lastPct;
         if (e->st.percent >= 0) it.text = T(e->st.levelText);
         it.charging = e->st.charging;
@@ -508,7 +520,9 @@ void UpdateWidget() {
         it.low = !it.charging && it.percent >= 0 && it.percent <= LOW_BATTERY;
         it.bluetooth = e->st.via == L"Bluetooth";
         it.label = labels[items.size()];
-        it.accent = AccentFor(e->st);
+        appearance::Color color = DisplayColor(e->st);
+        it.hasColor = color.accented;
+        it.color = color.rgb;
         items.push_back(it);
         if (!tip.empty()) tip += L"\n";
         tip += e->st.name + L": " + StatusText(*e);
@@ -674,13 +688,44 @@ void MoveEntry(const std::wstring& key, int dir) {
 void OnCheckUpdate();
 void OnUpdateResult(int verdict, const std::wstring& latest);
 
+void SetDeviceAppearance(const std::wstring& key, UINT command) {
+    auto it = g_entries.find(key);
+    if (it == g_entries.end()) return;
+    appearance::Options options = DeviceOptions(it->second.st);
+    if (command == appearance::CustomColor) {
+        static COLORREF swatches[16] = {
+            RGB(0,120,215), RGB(0,170,190), RGB(35,170,75), RGB(235,120,20),
+            RGB(210,170,0), RGB(225,55,65), RGB(155,95,230), RGB(225,80,155),
+            RGB(145,150,160), RGB(255,255,255), RGB(0,0,0), RGB(255,255,255),
+            RGB(255,255,255), RGB(255,255,255), RGB(255,255,255), RGB(255,255,255)
+        };
+        CHOOSECOLORW picker{ sizeof(picker) };
+        picker.hwndOwner = g_hwnd;
+        auto current = DisplayColor(it->second.st);
+        picker.rgbResult = options.mode == appearance::ColorMode::Custom ? options.color :
+                           RGB(current.rgb.r, current.rgb.g, current.rgb.b);
+        picker.lpCustColors = swatches;
+        picker.Flags = CC_FULLOPEN | CC_RGBINIT;
+        if (!ChooseColorW(&picker)) return;  // Cancel leaves the saved setting untouched.
+        options.mode = appearance::ColorMode::Custom;
+        options.color = picker.rgbResult;
+    } else if (!appearance::ApplyCommand(options, command)) return;
+    if (!appearance::Save(key, options)) {
+        MessageBoxW(g_hwnd, T(L"Couldn't save device appearance."), T(L"Device appearance"), MB_OK | MB_ICONERROR);
+        return;
+    }
+    g_appearance[key] = options;
+    RedrawAll();
+    UpdateWidget();
+}
+
 void ShowMenu() {
     ApplyMenuTheme(g_lightTaskbar);
     HMENU m = CreatePopupMenu();
     std::vector<std::wstring> keys;  // device index -> device key; menu id ID_DEVICE_FIRST + index * DEV_STRIDE + command
     std::vector<TrayEntry*> all = OrderedEntries(false), shown = OrderedEntries(true);
     if (all.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"No devices with battery info found"));
-    else AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Point at a device to show, hide or move it"));
+    else AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Point at a device to change its display, type or color"));
     for (TrayEntry* e : all) {
         const std::wstring& k = e->st.key;
         UINT base = ID_DEVICE_FIRST + (UINT)keys.size() * DEV_STRIDE;
@@ -693,6 +738,7 @@ void ShowMenu() {
         AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(sub, MF_STRING | (canLeft ? 0 : MF_GRAYED), base + DEV_LEFT, g_wantWidget ? T(L"Move left") : T(L"Move up"));
         AppendMenuW(sub, MF_STRING | (canRight ? 0 : MF_GRAYED), base + DEV_RIGHT, g_wantWidget ? T(L"Move right") : T(L"Move down"));
+        appearance::AppendMenus(sub, base, DeviceOptions(e->st));
         std::wstring line = e->st.name + L":  " + StatusText(*e) + L"   [" + T(e->st.via) + L"]";
         AppendMenuW(m, MF_POPUP | (IsHidden(k) ? 0 : MF_CHECKED), (UINT_PTR)sub, line.c_str());
         keys.push_back(k);
@@ -728,7 +774,7 @@ void ShowMenu() {
         CheckMenuRadioItem(sub, ID_MONITOR_ALL, ID_MONITOR_FIRST + 31, checked, MF_BYCOMMAND);
         AppendMenuW(m, MF_POPUP | (g_wantWidget ? 0 : MF_GRAYED), (UINT_PTR)sub, T(L"Show the widget on"));
     }
-    AppendMenuW(m, MF_STRING | (g_brandColors ? MF_CHECKED : 0), ID_BRAND_COLORS, T(L"Brand colors (Razer green, Logitech blue, ...)"));
+    AppendMenuW(m, MF_STRING | (g_brandColors ? MF_CHECKED : 0), ID_BRAND_COLORS, T(L"Default: automatic brand colors"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
     // Language: automatic, every built-in or user-added language (in its own name), and a way to add one.
     i18n::Init();  // picks up language files added since the last time
@@ -815,6 +861,7 @@ void ShowMenu() {
                     case DEV_TOGGLE: ToggleHidden(key); break;
                     case DEV_LEFT:   MoveEntry(key, -1); break;
                     case DEV_RIGHT:  MoveEntry(key, +1); break;
+                    default: SetDeviceAppearance(key, (cmd - ID_DEVICE_FIRST) % DEV_STRIDE); break;
                 }
             }
     }

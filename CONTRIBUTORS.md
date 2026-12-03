@@ -18,6 +18,12 @@
 
 **fuyue521（[@fuyue521](https://github.com/fuyue521)）** — 简体中文本地化、默认中文界面与词条校订、NSIS 中文安装包；任务栏挂件“单设备 + 滚轮切换 + 滑动动画”；等宽数字与固定容器尺寸等界面调整。
 
+## 本次设备类型与配色增强
+
+**TaylorBing（[@TaylorBing](https://github.com/TaylorBing)）** — 在 [fuyue521 中文分支 v1.0.8](https://github.com/fuyue521/Wireless-Device-Battery-Monitor-CN/releases/tag/v1.0.8) 的基础上，增加手动设备类型、每设备预设色与自定义 RGB 颜色、设置持久化、相关测试与 MSVC 构建支持（2026-12-03，使用 Codex 辅助实现）。详见 [CHANGELOG.md](CHANGELOG.md)。
+
+本节仅说明后续修改；原作者 krisgfx9、汉化作者 fuyue521 及上述全部贡献者的署名与历史保持保留。
+
 ## 许可
 
 GPLv3，见 [LICENSE](LICENSE)。分发二进制时须同时提供对应源码。

@@ -109,3 +109,26 @@ Wireless adapter = Adaptador sem fio
 Opening the GitHub issue page in your browser. Press Submit there to send it. = Abrindo a página de issue do GitHub no navegador. Clique em "Submit" lá para enviar.
 The GitHub page is open, but the report was too long to prefill, so it's on the clipboard - paste it into the body. = A página do GitHub está aberta, mas o relatório era longo demais para preencher automaticamente, então está na área de transferência — cole no corpo.
 Couldn't open the browser. Use "Copy full report" and paste it into a new issue on GitHub. = Não foi possível abrir o navegador. Use "Copy full report" e cole o relatório em uma nova issue no GitHub.
+
+# Per-device type and color
+Automatic detection = Automatic detection
+Phone = Phone
+Follow global color setting = Follow global color setting
+Automatic brand color = Automatic brand color
+System monochrome = System monochrome
+Custom color... = Custom color...
+Device type (icon) = Device type (icon)
+Device color = Device color
+Blue = Blue
+Cyan = Cyan
+Green = Green
+Orange = Orange
+Yellow = Yellow
+Red = Red
+Purple = Purple
+Pink = Pink
+Silver grey = Silver grey
+Couldn't save device appearance. = Couldn't save device appearance.
+Device appearance = Device appearance
+Point at a device to change its display, type or color = Point at a device to change its display, type or color
+Default: automatic brand colors = Default: automatic brand colors

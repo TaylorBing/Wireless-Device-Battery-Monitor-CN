@@ -495,8 +495,8 @@ std::vector<Piece> LayoutOf(const std::vector<const WidgetItem*>& items, int bar
         Rgb tc = it.low ? red : fg;
         size_t glyph = out.size();
         slots.push_back({ (int)glyph, (int)glyph + 1, it.charging ? (int)glyph + 2 : -1 });
-        bool branded = it.accent != Accent::None;
-        BrandColor bc = AccentColor(it.accent, g_light);
+        bool branded = it.hasColor;
+        BrandColor bc = it.color;
         Rgb accent{ bc.r, bc.g, bc.b };
         const wchar_t glyphChar = Glyph(it.kind, it.bluetooth);
         Piece icon{ RenderMask(std::wstring(1, glyphChar), icons, g_light), branded ? accent : fg, a, Px(5) };

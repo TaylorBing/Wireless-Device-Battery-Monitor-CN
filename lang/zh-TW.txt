@@ -109,3 +109,26 @@ Wireless adapter = 無線轉接器
 Opening the GitHub issue page in your browser. Press Submit there to send it. = 已在瀏覽器開啟 GitHub 新建 issue 頁面，請在那裡按「Submit」提交。
 The GitHub page is open, but the report was too long to prefill, so it's on the clipboard - paste it into the body. = GitHub 頁面已開啟，但報告太長無法預填，已複製到剪貼簿，請貼到內文裡。
 Couldn't open the browser. Use "Copy full report" and paste it into a new issue on GitHub. = 無法開啟瀏覽器。請用「複製完整報告」後貼到 GitHub 新建 issue 裡。
+
+# Per-device type and color
+Automatic detection = Automatic detection
+Phone = Phone
+Follow global color setting = Follow global color setting
+Automatic brand color = Automatic brand color
+System monochrome = System monochrome
+Custom color... = Custom color...
+Device type (icon) = Device type (icon)
+Device color = Device color
+Blue = Blue
+Cyan = Cyan
+Green = Green
+Orange = Orange
+Yellow = Yellow
+Red = Red
+Purple = Purple
+Pink = Pink
+Silver grey = Silver grey
+Couldn't save device appearance. = Couldn't save device appearance.
+Device appearance = Device appearance
+Point at a device to change its display, type or color = Point at a device to change its display, type or color
+Default: automatic brand colors = Default: automatic brand colors

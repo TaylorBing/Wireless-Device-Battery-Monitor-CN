@@ -116,6 +116,9 @@ void PollKysona(PollContext& ctx) {
                 s.key = L"kysona:" + Hex4(vid) + L":" + Hex4(pid);
                 s.name = CleanName(HidProduct(*c), vid, pid);
                 s.kind = KindFromCollections(ctx.colls, vid, pid);
+                // This mouse receiver also exposes keyboard macros. Windows can deny
+                // access to its mouse collections, leaving only the keyboard visible.
+                if (vid == 0x373B && pid == 0x11D9) s.kind = DeviceKind::Mouse;
                 if (s.kind == DeviceKind::Other) s.kind = DeviceKind::Mouse;
                 s.via = IsCable(vid, pid) ? L"USB cable" : L"2.4 GHz receiver";
                 s.graceSec = 1800;

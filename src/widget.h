@@ -20,7 +20,8 @@ struct WidgetItem {
     bool low      = false;
     bool bluetooth = false;  // picks the Bluetooth icon when the device type is unknown
     std::wstring label;      // tiny caption on the icon; set only when two devices of one kind are shown
-    Accent accent  = Accent::None;  // brand color for the icon, its glow and the level bar
+    bool hasColor = false;  // automatic brand or a manually selected per-device colour
+    BrandColor color{};
 };
 
 namespace widget {

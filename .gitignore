@@ -6,5 +6,18 @@ dist/
 third_party/
 .claude/
 CLAUDE.md
+# Local build output and machine-specific verification helpers.
+build-local/
+build-msvc/
+*.obj
+*.res
+*.pdb
+*.ilk
+LOCAL_CHANGES.txt
+build-local.cmd
+test-appearance.cmd
+check-device-kind.cmd
+check-device-kind.cpp
+update-local-languages.py
 # local development notes (not part of the published project)
 .AGENT
