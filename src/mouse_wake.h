@@ -3,7 +3,7 @@
 #include "devices.h"
 
 inline bool KnownWakeReceiver(unsigned short vid, unsigned short pid) {
-    return vid == 0x373B && pid == 0x11D9;
+    return vid == 0x373B && (pid == 0x11D9 || pid == 0x11CF);
 }
 
 // Physical input proves activity, not a fresh battery percentage.

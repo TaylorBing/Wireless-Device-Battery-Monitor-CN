@@ -30,7 +30,8 @@ bool IsVxeR1(USHORT vid, USHORT pid) {
 
 bool IsCable(USHORT vid, USHORT pid) {
     bool hecate_cable = vid == 0x35BB && (pid == 0xD3FA || pid == 0xD3FC || pid == 0xD3FD);
-    return (vid == 0x33E4 && GWolvesIsCable(pid)) || hecate_cable ||
+    // ATK Y9 Ultimate, confirmed on its USB cable (2026-12-03 hardware report).
+    return (vid == 0x373B && pid == 0x11CF) || (vid == 0x33E4 && GWolvesIsCable(pid)) || hecate_cable ||
            (vid == 0x3554 && (pid == 0xF55E || pid == 0xF58C || pid == 0xF58F || pid == 0xF506));
 }
 
@@ -119,7 +120,7 @@ static void PollKysonaImpl(PollContext& ctx, bool recentInput) {
                 s.kind = KindFromCollections(ctx.colls, vid, pid);
                 // This mouse receiver also exposes keyboard macros. Windows can deny
                 // access to its mouse collections, leaving only the keyboard visible.
-                if (vid == 0x373B && pid == 0x11D9) s.kind = DeviceKind::Mouse;
+                if (vid == 0x373B && (pid == 0x11D9 || pid == 0x11CF)) s.kind = DeviceKind::Mouse;
                 if (s.kind == DeviceKind::Other) s.kind = DeviceKind::Mouse;
                 s.via = IsCable(vid, pid) ? L"USB cable" : L"2.4 GHz receiver";
                 s.graceSec = 1800;

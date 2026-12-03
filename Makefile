@@ -75,6 +75,8 @@ test: build/app_res.o
 	./build/appearance_test.exe
 	$(CXX) $(CXXFLAGS) tests/mouse_wake_test.cpp src/drivers/kysona.cpp -o build/mouse_wake_test.exe
 	./build/mouse_wake_test.exe
+	$(CXX) $(CXXFLAGS) tests/device_links_test.cpp src/device_links.cpp -o build/device_links_test.exe -ladvapi32
+	./build/device_links_test.exe
 	$(CXX) $(CXXFLAGS) tests/arbiter_driver_test.cpp src/drivers/arbiter.cpp src/drivers/lamzu.cpp -o build/arbiter_driver_test.exe
 	./build/arbiter_driver_test.exe
 	$(CXX) $(CXXFLAGS) tests/dareu_driver_test.cpp src/drivers/dareu.cpp -o build/dareu_driver_test.exe

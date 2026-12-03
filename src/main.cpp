@@ -24,6 +24,7 @@
 #include "widget.h"
 #include "appearance.h"
 #include "mouse_wake.h"
+#include "device_links.h"
 
 namespace {
 
@@ -93,6 +94,7 @@ std::map<std::wstring, TrayEntry> g_entries;
 bool g_placeholder = false;
 HICON g_placeholderIcon = nullptr;
 std::map<std::wstring, appearance::Options> g_appearance;
+DeviceLinks g_deviceLinks;
 
 const appearance::Options& DeviceOptions(const DeviceStatus& s) {
     auto it = g_appearance.find(s.key);
@@ -546,6 +548,7 @@ void UpdateWidget() {
 }
 
 void OnResults(std::vector<DeviceStatus>& results, bool complete = true) {
+    MergeLinkedDevices(results, g_deviceLinks);
     // A receiver that is being enumerated locks the HID tree for a moment, so one pass can come back
     // empty or nearly empty. Acting on that made every tray icon blink out and reappear as soon as a
     // device was plugged in. When a pass loses several devices at once, distrust it and let the
@@ -618,7 +621,7 @@ void OnMouseInput(HRAWINPUT handle) {
             receiver.pid = (USHORT)pid;
             wchar_t key[40];
             swprintf(key, ARRAYSIZE(key), L"kysona:%04X:%04X", vid, pid);
-            receiver.key = key;
+            receiver.key = LinkedDeviceKey(key, g_deviceLinks);
         }
         raw = g_rawReceivers.emplace(input.header.hDevice, std::move(receiver)).first;
     }
@@ -1284,6 +1287,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     widget::SetMonitorChoice(g_widgetMonitor);
     LoadHidden();
     LoadOrder();
+    g_deviceLinks = LoadDeviceLinks();
     Reconcile();
     UpdatePlaceholder();  // something to click on until the first poll finishes
     SetTimer(g_hwnd, TIMER_WIDGET, 1000, nullptr);

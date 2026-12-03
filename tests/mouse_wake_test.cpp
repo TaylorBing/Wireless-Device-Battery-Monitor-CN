@@ -17,11 +17,11 @@ std::vector<BYTE> Reply(BYTE command, BYTE value) {
     r[16] = (BYTE)(0x55 - sum);
     return r;
 }
-PollContext Poll(bool input, std::map<BYTE, std::vector<BYTE>> script) {
+PollContext Poll(bool input, std::map<BYTE, std::vector<BYTE>> script, USHORT pid = 0x11D9) {
     replies = std::move(script); pending.clear(); commands.clear();
     PollContext ctx;
     HidColl c;
-    c.vid = 0x373B; c.pid = 0x11D9;
+    c.vid = 0x373B; c.pid = pid;
     c.caps.UsagePage = 0xFF02; c.caps.Usage = 2;
     c.caps.InputReportByteLength = c.caps.OutputReportByteLength = 17;
     ctx.colls.push_back(c);
@@ -52,6 +52,7 @@ bool GWolvesIsCable(USHORT) { return false; }
 
 int main() {
     assert(KnownWakeReceiver(0x373B, 0x11D9));
+    assert(KnownWakeReceiver(0x373B, 0x11CF));
     assert(!KnownWakeReceiver(0x373B, 0x1234) && !KnownWakeReceiver(0x3554, 0xFA09));
     auto asleep = Poll(false, {{3, Reply(3, 1)}});
     assert(asleep.out.size() == 1 && asleep.out[0].asleep && asleep.out[0].percent == -1);
@@ -63,6 +64,8 @@ int main() {
     assert(missed.out.size() == 1 && !missed.out[0].asleep && missed.out[0].percent == -1);
     auto offline = Poll(false, {{3, Reply(3, 0)}, {4, Reply(4, 50)}});
     assert(offline.out.empty() && commands.size() == 1);  // don't promote cached battery on an idle/offline device
+    auto wired = Poll(false, {{3, Reply(3, 1)}, {4, Reply(4, 80)}}, 0x11CF);
+    assert(wired.out.size() == 1 && wired.out[0].kind == DeviceKind::Mouse && wired.out[0].via == L"USB cable");
 
     MouseWakeState mouse, otherMouse;
     DeviceStatus state; state.asleep = true; state.percent = -1;
