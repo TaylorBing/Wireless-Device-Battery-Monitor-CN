@@ -3,12 +3,12 @@
 #include <cstdio>
 
 int main() {
-    const std::wstring radio = L"kysona:373B:11D9", cable = L"kysona:373B:11CF";
+    const std::wstring radio = L"example:receiver", cable = L"example:usb";
     DeviceLinks links{{cable, radio}};
     DeviceStatus wireless, usb, keyboard;
     wireless.key = radio; wireless.kind = DeviceKind::Mouse; wireless.percent = 50; wireless.via = L"2.4 GHz receiver";
     usb.key = cable; usb.kind = DeviceKind::Mouse; usb.percent = 80; usb.charging = true; usb.via = L"USB cable";
-    keyboard.key = L"aula:3554:FA09"; keyboard.kind = DeviceKind::Keyboard; keyboard.percent = 100;
+    keyboard.key = L"example:keyboard"; keyboard.kind = DeviceKind::Keyboard; keyboard.percent = 100;
     std::vector<DeviceStatus> devices{wireless, keyboard, usb};
     MergeLinkedDevices(devices, links);
     assert(devices.size() == 2 && devices[0].key == radio && devices[0].percent == 80 && devices[0].charging);
